@@ -19,10 +19,12 @@ The download is signed and notarized by Apple, so the first time macOS only asks
 ## Use
 
 - **Left-click the cup** to toggle. A filled cup means Always On is active. An outline cup means normal sleep.
-- **Right-click the cup** for Allow Sleep on Battery With Lid Closed, Launch at Login, Enable Full Sleep Block, and Quit.
+- **Right-click the cup** for sleep options, Launch at Login, and Quit.
 - **Allow Sleep on Battery With Lid Closed** starts off. Turn it on to let macOS handle lid-close sleep on battery. The app still blocks idle sleep while the lid is open.
-- The display may still turn off. Only sleep is blocked.
+- **Keep Display Awake and Dim When Idle** starts off. While Always On is active, it keeps the display awake and dims the built-in panel after one minute. Input restores its previous brightness.
 - Your choice is remembered across restarts. Quitting the app restores normal sleep.
+
+Idle dimming uses more power than display sleep. With the screen saver off, the desktop can remain unlocked while the panel looks dark. Manual lock still works. If the app exits unexpectedly while dimmed, use the brightness keys to restore brightness.
 
 ## How it works
 

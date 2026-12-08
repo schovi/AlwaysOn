@@ -275,11 +275,99 @@ final class SleepBlocker {
     }
 }
 
+// MARK: - Idle display dimming
+
+final class IdleDisplayDimming {
+    private typealias ReadBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias WriteBrightness = @convention(c) (CGDirectDisplayID, Float) -> Int32
+
+    // Load the private API only when the user enables this mode.
+    private static let brightnessAPI: (read: ReadBrightness, write: WriteBrightness)? = {
+        guard let framework = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
+        else { return nil }
+        guard let read = dlsym(framework, "DisplayServicesGetBrightness"),
+              let write = dlsym(framework, "DisplayServicesSetBrightness") else {
+            dlclose(framework)
+            return nil
+        }
+        return (unsafeBitCast(read, to: ReadBrightness.self), unsafeBitCast(write, to: WriteBrightness.self))
+    }()
+
+    private let idleDelay: TimeInterval = 60
+    private let dimBrightness: Float = 0.05
+    private var display: CGDirectDisplayID = 0
+    private var assertion: IOPMAssertionID?
+    private var timer: Timer?
+    private var startedAt: TimeInterval = 0
+    private var savedBrightness: Float?
+    var isRunning: Bool { assertion != nil }
+
+    func start() {
+        guard !isRunning,
+              let builtIn = NSScreen.screens.lazy.compactMap({
+                  ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+              }).first(where: { CGDisplayIsBuiltin($0) != 0 }),
+              brightness(on: builtIn) != nil else { return }
+
+        var id: IOPMAssertionID = 0
+        guard IOPMAssertionCreateWithName(
+            kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+            IOPMAssertionLevel(kIOPMAssertionLevelOn), "Always On: idle display dimming" as CFString, &id
+        ) == kIOReturnSuccess else { return }
+        assertion = id
+        display = builtIn
+        startedAt = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateBrightness() }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        restoreBrightness()
+        if let assertion { IOPMAssertionRelease(assertion) }
+        assertion = nil
+    }
+
+    private func brightness(on display: CGDirectDisplayID) -> Float? {
+        var value: Float = 0
+        guard Self.brightnessAPI?.read(display, &value) == 0, (0...1).contains(value) else { return nil }
+        return value
+    }
+
+    private func updateBrightness() {
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        guard idle >= idleDelay else {
+            restoreBrightness()
+            return
+        }
+        guard ProcessInfo.processInfo.systemUptime - startedAt >= idleDelay,
+              savedBrightness == nil, CGDisplayIsActive(display) != 0,
+              let current = brightness(on: display), current > dimBrightness else { return }
+        if Self.brightnessAPI?.write(display, dimBrightness) == 0 {
+            savedBrightness = current
+        } else {
+            stop()
+        }
+    }
+
+    private func restoreBrightness() {
+        guard let savedBrightness, let current = brightness(on: display) else { return }
+        // A manual brightness change takes precedence over the saved value.
+        if abs(current - dimBrightness) < 0.01,
+           Self.brightnessAPI?.write(display, savedBrightness) != 0 { return }
+        self.savedBrightness = nil
+    }
+}
+
 // MARK: - Menu bar
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let blocker = SleepBlocker()
+    private let displayDimming = IdleDisplayDimming()
     private var signalSources: [DispatchSourceSignal] = []
 
     /// Remembered across relaunches and reboots.
@@ -306,6 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        displayDimming.stop()
         blocker.stop()
     }
 
@@ -326,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func apply() {
         if enabled { blocker.start() } else { blocker.stop() }
+        applyDisplayDimming()
         guard let button = statusItem.button else { return }
         button.image = NSImage(
             systemSymbolName: enabled ? "cup.and.saucer.fill" : "cup.and.saucer",
@@ -360,6 +450,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lidSleep.state = blocker.allowLidSleepOnBattery ? .on : .off
         menu.addItem(lidSleep)
 
+        let dimDisplay = NSMenuItem(title: "Keep Display Awake and Dim When Idle",
+                                    action: #selector(toggleDisplayDimming), keyEquivalent: "")
+        dimDisplay.target = self
+        dimDisplay.state = dimDisplayWhenIdle ? .on : .off
+        menu.addItem(dimDisplay)
+        if enabled && dimDisplayWhenIdle && !displayDimming.isRunning {
+            menu.addItem(disabledItem("⚠︎ Built-in display dimming is unavailable"))
+        }
+
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -381,6 +480,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleLidSleepOnBattery() {
         blocker.allowLidSleepOnBattery.toggle()
+    }
+
+    private var dimDisplayWhenIdle: Bool {
+        get { UserDefaults.standard.bool(forKey: "dimDisplayWhenIdle") }
+        set { UserDefaults.standard.set(newValue, forKey: "dimDisplayWhenIdle") }
+    }
+
+    private func applyDisplayDimming() {
+        if enabled && dimDisplayWhenIdle { displayDimming.start() }
+        else { displayDimming.stop() }
+    }
+
+    @objc private func toggleDisplayDimming() {
+        if !dimDisplayWhenIdle {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Keep the display awake?"
+            alert.informativeText = "Always On will keep the display powered and dim the built-in panel after one minute. "
+                + "This uses more power than display sleep. With the screen saver off, the desktop can remain unlocked "
+                + "while it looks dark. The screen saver and manual locking can still lock the session."
+            alert.addButton(withTitle: "Keep Display Awake")
+            alert.addButton(withTitle: "Cancel")
+            alert.buttons[0].keyEquivalent = ""
+            alert.buttons[1].keyEquivalent = "\u{1b}"
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        dimDisplayWhenIdle.toggle()
+        applyDisplayDimming()
     }
 
     @objc private func enableFullBlock() {
