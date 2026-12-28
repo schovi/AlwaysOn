@@ -417,9 +417,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if enabled { blocker.start() } else { blocker.stop() }
         applyDisplayDimming()
         guard let button = statusItem.button else { return }
-        button.image = NSImage(
-            systemSymbolName: enabled ? "cup.and.saucer.fill" : "cup.and.saucer",
-            accessibilityDescription: enabled ? "Always On: on" : "Always On: off")
+        let description = enabled ? "Always On: on" : "Always On: off"
+        if let symbol = NSImage(systemSymbolName: enabled ? "cup.and.saucer.fill" : "cup.and.saucer",
+                                accessibilityDescription: description) {
+            let image = NSImage(size: NSSize(width: symbol.size.width, height: symbol.size.height + 2), flipped: false) { _ in
+                symbol.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1)
+                return true
+            }
+            image.isTemplate = true
+            image.accessibilityDescription = description
+            button.image = image
+        }
         button.appearsDisabled = !enabled
         button.toolTip = enabled
             ? "Always On is keeping this Mac awake. Click to turn off."
