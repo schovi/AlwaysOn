@@ -298,7 +298,7 @@ final class IdleDisplayDimming {
     private var display: CGDirectDisplayID = 0
     private var assertion: IOPMAssertionID?
     private var timer: Timer?
-    private var startedAt: TimeInterval = 0
+    private var dimDelayStart: TimeInterval = 0
     private var savedBrightness: Float?
     var isRunning: Bool { assertion != nil }
 
@@ -316,7 +316,7 @@ final class IdleDisplayDimming {
         ) == kIOReturnSuccess else { return }
         assertion = id
         display = builtIn
-        startedAt = ProcessInfo.processInfo.systemUptime
+        dimDelayStart = ProcessInfo.processInfo.systemUptime
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateBrightness() }
         timer.tolerance = 0.2
         RunLoop.main.add(timer, forMode: .common)
@@ -345,6 +345,20 @@ final class IdleDisplayDimming {
         return TimeInterval(minutes) * 60
     }
 
+    /// Video players and calls hold these assertions so macOS leaves the display on.
+    private func anotherAppKeepsDisplayAwake() -> Bool {
+        var result: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&result) == kIOReturnSuccess,
+              let assertions = result?.takeRetainedValue() as? [Int32: [[String: Any]]] else { return false }
+        let displayTypes = [kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep]
+        return assertions.contains { process, held in
+            process != getpid() && held.contains {
+                displayTypes.contains($0[kIOPMAssertionTypeKey] as? String ?? "")
+                    && $0[kIOPMAssertionLevelKey] as? Int != kIOPMAssertionLevelOff
+            }
+        }
+    }
+
     private func updateBrightness() {
         let idleDelay = displayOffDelay()
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
@@ -352,8 +366,13 @@ final class IdleDisplayDimming {
             restoreBrightness()
             return
         }
-        guard ProcessInfo.processInfo.systemUptime - startedAt >= idleDelay,
-              savedBrightness == nil, CGDisplayIsActive(display) != 0,
+        guard savedBrightness == nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if anotherAppKeepsDisplayAwake() {
+            dimDelayStart = now // a full delay must pass after the video ends
+            return
+        }
+        guard now - dimDelayStart >= idleDelay, CGDisplayIsActive(display) != 0,
               let current = brightness(on: display), current > dimBrightness else { return }
         if Self.brightnessAPI?.write(display, dimBrightness) == 0 {
             savedBrightness = current
