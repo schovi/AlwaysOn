@@ -528,7 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !enabled && blocker.allSleepBlocked {
             menu.addItem(note("⚠︎ Sleep is still blocked"))
             if blocker.hasAdminRule {
-                menu.addItem(item("Turn Sleep Back On", #selector(restoreSleep), level: 1))
+                menu.addItem(item("Turn Sleep Back On", #selector(restoreSleep), level: 2))
             }
         } else {
             for line in statusLines() { menu.addItem(note(line)) }
@@ -541,11 +541,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(note("⚠︎ macOS refused to change lid-close sleep"))
         }
         menu.addItem(item("Also on Battery", #selector(toggleLidSleepOnBattery),
-                          checked: !blocker.allowLidSleepOnBattery, enabled: enabled && lidOption, level: 1))
+                          checked: !blocker.allowLidSleepOnBattery, enabled: enabled && lidOption, level: 2))
         menu.addItem(item("Reliable Mode (Asks for Password)", #selector(toggleReliableMode),
-                          checked: blocker.hasAdminRule, enabled: enabled && lidOption, level: 1))
+                          checked: blocker.hasAdminRule, enabled: enabled && lidOption, level: 2))
         if enabled && blocker.fullBlockBroken {
-            menu.addItem(note("⚠︎ Couldn't change Reliable Mode", level: 2))
+            menu.addItem(note("⚠︎ Couldn't change Reliable Mode", level: 3))
         }
         menu.addItem(item("Keep Desktop Unlocked, Only Dim Display", #selector(toggleDisplayDimming),
                           checked: dimDisplayWhenIdle, enabled: enabled))
@@ -608,7 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
-    private func note(_ title: String, level: Int = 1) -> NSMenuItem {
+    private func note(_ title: String, level: Int = 2) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
         item.indentationLevel = level
