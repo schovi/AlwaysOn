@@ -458,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(clicked)
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
         }
         // `kill`, logout and Ctrl-C should restore normal sleep too.
         for sig in [SIGTERM, SIGINT, SIGHUP] {
@@ -481,14 +481,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applyDisplayDimming()
     }
 
-    /// Left click toggles. Right click (or Control-click) opens the small menu.
+    /// Left click opens the menu. Right click (or Control-click) toggles.
     @objc private func clicked() {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            toggleEnabled()
+        } else {
             showMenu()
-            return
         }
-        toggleEnabled()
     }
 
     @objc private func toggleEnabled() {
@@ -517,8 +517,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.appearsDisabled = !enabled
         button.toolTip = enabled
-            ? "Always On is keeping this Mac awake. Click to turn off."
-            : "Always On is off: this Mac sleeps normally. Click to turn on."
+            ? "Always On is keeping this Mac awake. Right-click to turn off."
+            : "Always On is off: this Mac sleeps normally. Right-click to turn on."
     }
 
     private func showMenu() {
@@ -559,7 +559,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item("Always On Help", #selector(showHelp)))
         menu.addItem(NSMenuItem(title: "Quit Always On", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
-        // Attach the menu only for this one click so left click keeps toggling.
+        // Attach the menu only for this one click so right click keeps toggling.
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
@@ -681,7 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sections = [
             ("Keep Mac Awake",
              "Your Mac doesn't sleep when you leave it alone. The display still turns off as usual. "
-                + "Click the cup to switch this on or off."),
+                + "Right-click the cup to switch this on or off quickly."),
             ("Stay Awake With Lid Closed",
              "Closing the lid doesn't stop your work. Turn off Also on Battery if you carry your Mac in a bag, "
                 + "because it can get warm and drain the battery."),

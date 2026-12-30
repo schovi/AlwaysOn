@@ -2,7 +2,7 @@
 
 # Always On
 
-A menu bar app for macOS that keeps your Mac awake, even with the lid closed. Click the cup to turn it on, click it again to turn it off.
+A menu bar app for macOS that keeps your Mac awake, even with the lid closed. Right-click the cup to turn it on, right-click it again to turn it off.
 
 No timers, no triggers, no settings window. One Swift file, no dependencies.
 
@@ -18,8 +18,8 @@ The download is signed and notarized by Apple, so the first time macOS only asks
 
 ## Use
 
-- **Left-click the cup** to toggle. A filled cup means Always On is active. An outline cup means normal sleep.
-- **Right-click the cup** for the menu. The grey lines under **Keep Mac Awake** show what Always On is doing right now.
+- **Right-click the cup** (or Control-click) to toggle. A filled cup means Always On is active. An outline cup means normal sleep.
+- **Click the cup** for the menu. The grey lines under **Keep Mac Awake** show what Always On is doing right now.
 - **Stay Awake With Lid Closed** starts on. Turn it off and closing the lid sleeps the Mac, even on power.
   - **Also on Battery** starts on. Turn it off to let macOS handle lid-close sleep on battery. The app still blocks idle sleep while the lid is open.
   - **Reliable Mode** starts off and asks for your password once. It stops the Mac from falling asleep when a display is plugged in or unplugged while the lid is closed. Turning it off asks again and removes its rule.
