@@ -321,7 +321,7 @@ footer .sum { font: 400 12px/1.5 var(--mono); overflow-wrap: anywhere; max-width
           <div>
             <span class="n">3</span>
             <h3>Nothing else</h3>
-            <p>Right-click for the only other options: Launch at Login and Quit. No timers, no triggers, no settings window.</p>
+            <p>Right-click for a short menu that shows what Always On is doing, with a few options and help. No timers, no triggers, no settings window.</p>
           </div>
         </div>
       </div>
@@ -346,16 +346,16 @@ footer .sum { font: 400 12px/1.5 var(--mono); overflow-wrap: anywhere; max-width
         <h2>Good to know</h2>
         <dl class="notes">
           <div class="wide">
-            <dt>Full Sleep Block</dt>
-            <dd>macOS can still force sleep in one situation: a display is plugged in or unplugged while the lid is closed. The first time you switch Always On on, it offers to close that gap. It asks for your Mac password once and adds a single rule file, <code>/etc/sudoers.d/alwayson</code>, which lets the app flip macOS's own sleep switch (<code>pmset disablesleep</code>) and nothing else. Say no and everything else still works. You can turn it on later from the right-click menu.</dd>
+            <dt>Reliable Mode</dt>
+            <dd>macOS can still force sleep in one situation: a display is plugged in or unplugged while the lid is closed. The first time you switch Always On on, it offers to close that gap. It asks for your Mac password once and adds a single rule file, <code>/etc/sudoers.d/alwayson</code>, which lets the app flip macOS's own sleep switch (<code>pmset disablesleep</code>) and nothing else. Say no and everything else still works. You can turn it on later from the menu.</dd>
           </div>
           <div>
             <dt>Battery</dt>
-            <dd>An awake Mac uses power. With Full Sleep Block on, Always On steps aside at 5% battery so macOS can still put itself to sleep safely.</dd>
+            <dd>An awake Mac uses power. With Reliable Mode on, Always On steps aside at 5% battery so macOS can still put itself to sleep safely.</dd>
           </div>
           <div>
             <dt>Heat</dt>
-            <dd>A Mac that is awake inside a closed bag gets warm. Switch the cup off before you pack it.</dd>
+            <dd>A Mac that is awake inside a closed bag gets warm. Switch the cup off, or turn off Also on Battery, before you pack it.</dd>
           </div>
           <div>
             <dt>Privacy</dt>
@@ -367,7 +367,7 @@ footer .sum { font: 400 12px/1.5 var(--mono); overflow-wrap: anywhere; max-width
           </div>
           <div class="wide">
             <dt>Removing it</dt>
-            <dd>Quit from the right-click menu and drag the app to the Trash. If you enabled Full Sleep Block, also run <code>sudo rm /etc/sudoers.d/alwayson</code> in Terminal.</dd>
+            <dd>Turn off Reliable Mode if you set it up, which also removes its rule file. Then quit from the menu and drag the app to the Trash.</dd>
           </div>
         </dl>
       </div>
