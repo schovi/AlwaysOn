@@ -23,7 +23,7 @@ The download is signed and notarized by Apple, so the first time macOS only asks
 - **Stay Awake With Lid Closed** starts on. Turn it off and closing the lid sleeps the Mac, even on power.
   - **Also on Battery** starts on. Turn it off to let macOS handle lid-close sleep on battery. The app still blocks idle sleep while the lid is open.
   - **Reliable Mode** starts off and asks for your password once. It stops the Mac from falling asleep when a display is plugged in or unplugged while the lid is closed. Turning it off asks again and removes its rule.
-- **Keep Desktop Unlocked, Only Dim Display** starts off. It is for automation, AI agents and other apps that need to use the screen while you are away. When macOS would turn the display off, the built-in panel dims to zero instead, so it looks off. Set that time in System Settings > Lock Screen; with Never, the panel does not dim. It also does not dim while another app keeps the display on, such as a video player or a call. Input restores its previous brightness. Other displays stay on.
+- **Keep Desktop Unlocked, Only Dim Display** starts off. It is for automation, AI agents and other apps that need to use the screen while you are away. When macOS would turn the display off, the built-in panel dims to zero instead, so it looks off. Set that time in System Settings > Lock Screen; with Never, the panel does not dim. It also does not dim while another app keeps the display on, such as a video player or a call; the menu names that app. Input restores its previous brightness. Other displays stay on.
 - **Always On Help** explains every option in the app.
 - Your choice is remembered across restarts. Quitting the app restores normal sleep.
 

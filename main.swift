@@ -395,18 +395,23 @@ final class IdleDisplayDimming {
         return TimeInterval(minutes) * 60
     }
 
-    /// Video players and calls hold these assertions so macOS leaves the display on.
-    private func anotherAppKeepsDisplayAwake() -> Bool {
+    /// Names of the other apps that ask macOS to leave the display on, such as video players and calls.
+    func appsKeepingDisplayOn() -> [String] {
         var result: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&result) == kIOReturnSuccess,
-              let assertions = result?.takeRetainedValue() as? [Int32: [[String: Any]]] else { return false }
+              let assertions = result?.takeRetainedValue() as? [Int32: [[String: Any]]] else { return [] }
         let displayTypes = [kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep]
-        return assertions.contains { process, held in
-            process != getpid() && held.contains {
-                displayTypes.contains($0[kIOPMAssertionTypeKey] as? String ?? "")
-                    && $0[kIOPMAssertionLevelKey] as? Int != kIOPMAssertionLevelOff
+        var names: Set<String> = []
+        for (process, held) in assertions where process != getpid() {
+            for assertion in held where displayTypes.contains(assertion[kIOPMAssertionTypeKey] as? String ?? "")
+                && assertion[kIOPMAssertionLevelKey] as? Int != kIOPMAssertionLevelOff {
+                // System services such as coreaudiod can hold an assertion for the app that needs it.
+                let owner = assertion["AssertionOnBehalfOfPID"] as? Int32 ?? process
+                names.insert(NSRunningApplication(processIdentifier: owner)?.localizedName
+                    ?? assertion["Process Name"] as? String ?? "another app")
             }
         }
+        return names.sorted()
     }
 
     private func updateBrightness() {
@@ -418,7 +423,7 @@ final class IdleDisplayDimming {
         }
         guard savedBrightness == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if anotherAppKeepsDisplayAwake() {
+        if !appsKeepingDisplayOn().isEmpty {
             dimDelayStart = now // a full delay must pass after the video ends
             return
         }
@@ -577,15 +582,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lines.append("Lid closed: stays awake")
         }
 
+        let displayBlockers = displayDimming.appsKeepingDisplayOn()
         if displayDimming.isRunning {
             let delay = displayDimming.displayOffDelay()
             if delay == .infinity {
                 lines.append("Display: stays on, as set in Lock Screen")
+            } else if !displayBlockers.isEmpty {
+                lines.append("Display: kept on by \(displayBlockers.joined(separator: ", "))")
             } else {
                 let otherDisplays = NSScreen.screens.count > 1 ? ", others stay on" : ""
                 lines.append("Display: built-in dims after \(Int(delay / 60)) min\(otherDisplays)")
             }
             lines.append("Mac doesn't lock on its own")
+        } else if !displayBlockers.isEmpty {
+            lines.append("Display: kept on by \(displayBlockers.joined(separator: ", "))")
         } else {
             lines.append("Display: turns off as usual")
         }
@@ -692,7 +702,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("Keep Desktop Unlocked, Only Dim Display",
              "For automation, AI agents and other apps that need to use the screen while you're away. "
                 + "Normally your display turns off and your Mac can lock, which can stop them. With this on, "
-                + "the built-in display goes dark but the desktop stays usable. It doesn't dim during videos or calls. "
+                + "the built-in display goes dark but the desktop stays usable. It doesn't dim during videos or calls, "
+                + "and the menu names the app that keeps the display on. "
                 + "Anyone near your Mac can use it, so lock it with Control-Command-Q when you leave."),
             ("Before you delete the app",
              "Turn off Reliable Mode to remove its password rule."),
