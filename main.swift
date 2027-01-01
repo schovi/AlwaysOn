@@ -327,6 +327,14 @@ final class SleepBlocker {
 
 // MARK: - Idle display dimming
 
+/// The parts of CoreBrightness' private KeyboardBrightnessClient used here. Optional, so a missing method is skipped.
+@objc private protocol KeyboardBacklight {
+    @objc optional func copyKeyboardBacklightIDs() -> [NSNumber]
+    @objc optional func isKeyboardBuiltIn(_ keyboard: UInt64) -> Bool
+    @objc optional func brightnessForKeyboard(_ keyboard: UInt64) -> Float
+    @objc optional func setBrightness(_ brightness: Float, forKeyboard keyboard: UInt64) -> Bool
+}
+
 final class IdleDisplayDimming {
     private typealias ReadBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias WriteBrightness = @convention(c) (CGDirectDisplayID, Float) -> Int32
@@ -343,6 +351,12 @@ final class IdleDisplayDimming {
         return (unsafeBitCast(read, to: ReadBrightness.self), unsafeBitCast(write, to: WriteBrightness.self))
     }()
 
+    private static let keyboardBacklight: KeyboardBacklight? = {
+        guard dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY) != nil,
+              let client = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type else { return nil }
+        return unsafeBitCast(client.init(), to: KeyboardBacklight.self)
+    }()
+
     private let dimBrightness: Float = 0
     private let powerManagement = IOPMFindPowerManagement(mach_port_t(MACH_PORT_NULL))
     private var display: CGDirectDisplayID = 0
@@ -350,6 +364,7 @@ final class IdleDisplayDimming {
     private var timer: Timer?
     private var dimDelayStart: TimeInterval = 0
     private var savedBrightness: Float?
+    private var savedKeyboard: (id: UInt64, brightness: Float)?
     var isRunning: Bool { assertion != nil }
 
     func start() {
@@ -431,12 +446,31 @@ final class IdleDisplayDimming {
               let current = brightness(on: display), current > dimBrightness else { return }
         if Self.brightnessAPI?.write(display, dimBrightness) == 0 {
             savedBrightness = current
+            dimKeyboard()
         } else {
             stop()
         }
     }
 
+    private func dimKeyboard() {
+        guard let backlight = Self.keyboardBacklight,
+              let keyboard = backlight.copyKeyboardBacklightIDs?().map(\.uint64Value)
+                  .first(where: { backlight.isKeyboardBuiltIn?($0) == true }),
+              let current = backlight.brightnessForKeyboard?(keyboard), current > 0,
+              backlight.setBrightness?(0, forKeyboard: keyboard) == true else { return }
+        savedKeyboard = (keyboard, current)
+    }
+
+    private func restoreKeyboard() {
+        guard let (keyboard, brightness) = savedKeyboard, let backlight = Self.keyboardBacklight,
+              let current = backlight.brightnessForKeyboard?(keyboard) else { return }
+        // A brighter keyboard means someone already changed it by hand.
+        if current < brightness, backlight.setBrightness?(brightness, forKeyboard: keyboard) != true { return }
+        savedKeyboard = nil
+    }
+
     private func restoreBrightness() {
+        restoreKeyboard()
         guard let savedBrightness, let current = brightness(on: display) else { return }
         // Automatic brightness also moves the dimmed value, so only a brighter panel counts as a manual change.
         if current < savedBrightness,
@@ -656,7 +690,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 + "Most people don't need it.\n\n"
                 + "Your Mac will not lock on its own, and anyone near it can use it, even when the display looks off. "
                 + "Lock it yourself when you step away (Control-Command-Q).\n\n"
-                + "The built-in display goes dark when macOS would turn it off. Other displays stay on. "
+                + "The built-in display and keyboard light go dark when macOS would turn the display off. Other displays stay on. "
                 + "This uses more power than turning the display off."
             alert.addButton(withTitle: "Keep Unlocked")
             alert.addButton(withTitle: "Cancel")
@@ -702,7 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("Keep Desktop Unlocked, Only Dim Display",
              "For automation, AI agents and other apps that need to use the screen while you're away. "
                 + "Normally your display turns off and your Mac can lock, which can stop them. With this on, "
-                + "the built-in display goes dark but the desktop stays usable. It doesn't dim during videos or calls, "
+                + "the built-in display and keyboard light go dark but the desktop stays usable. It doesn't dim during videos or calls, "
                 + "and the menu names the app that keeps the display on. "
                 + "Anyone near your Mac can use it, so lock it with Control-Command-Q when you leave."),
             ("Before you delete the app",
