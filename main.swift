@@ -122,7 +122,7 @@ final class SleepBlocker {
         let onBattery = powerSource == kIOPMBatteryPowerKey
         let blockLid = stayAwakeWithLidClosed && !(allowBatterySleep && (onBattery || powerSource == nil))
         // The full block bypasses macOS's critical-battery sleep.
-        let blockFully = adminRule && blockLid && !(onBattery && info.map(batteryIsCritical) == true)
+        let blockFully = adminRule && blockLid && !(onBattery && info.flatMap(batteryPercent).map { $0 <= 5 } == true)
 
         setSystemSleepBlock(blockLid)
         // Arm the basic override before releasing the full block. When allowing
@@ -310,19 +310,18 @@ final class SleepBlocker {
         let value = IORegistryEntryCreateCFProperty(service, "SleepDisabled" as CFString, kCFAllocatorDefault, 0)
         return (value?.takeRetainedValue() as? Bool) ?? false
     }
+}
 
-    private func batteryIsCritical(_ info: CFTypeRef) -> Bool {
-        guard let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
-        else { return false }
-        for source in sources {
-            if let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
-               let current = description[kIOPSCurrentCapacityKey] as? Int,
-               let max = description[kIOPSMaxCapacityKey] as? Int, max > 0 {
-                return current * 100 / max <= 5
-            }
+private func batteryPercent(_ info: CFTypeRef) -> Int? {
+    guard let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+    for source in sources {
+        if let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+           let current = description[kIOPSCurrentCapacityKey] as? Int,
+           let max = description[kIOPSMaxCapacityKey] as? Int, max > 0 {
+            return current * 100 / max
         }
-        return false
     }
+    return nil
 }
 
 // MARK: - Idle display dimming
@@ -507,6 +506,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             source.resume()
             signalSources.append(source)
         }
+        // Runs for the life of the app, because the blocker stops its own updates while paused.
+        var token: Int32 = 0
+        notify_register_dispatch(kIOPSNotifyTimeRemaining, &token, .main) { [weak self] _ in self?.apply() }
         apply()
     }
 
@@ -539,12 +541,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var pauseOnLowBattery: Bool {
+        get { UserDefaults.standard.object(forKey: "pauseOnLowBattery") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "pauseOnLowBattery") }
+    }
+
+    /// True while a low battery holds Always On back. Connecting power ends it.
+    private var paused: Bool {
+        guard enabled, pauseOnLowBattery, let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey,
+              let percent = batteryPercent(info) else { return false }
+        return percent < 10
+    }
+
     private func apply() {
-        if enabled { blocker.start() } else { blocker.stop() }
+        let paused = paused
+        let active = enabled && !paused
+        if active { blocker.start() } else { blocker.stop() }
         applyDisplayDimming()
         guard let button = statusItem.button else { return }
-        let description = enabled ? "Always On: on" : "Always On: off"
-        if let symbol = NSImage(systemSymbolName: enabled ? "cup.and.saucer.fill" : "cup.and.saucer",
+        let description = active ? "Always On: on" : paused ? "Always On: paused" : "Always On: off"
+        if let symbol = NSImage(systemSymbolName: active ? "cup.and.saucer.fill" : "cup.and.saucer",
                                 accessibilityDescription: description) {
             let image = NSImage(size: NSSize(width: symbol.size.width, height: symbol.size.height + 2), flipped: false) { _ in
                 symbol.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1)
@@ -554,17 +571,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             image.accessibilityDescription = description
             button.image = image
         }
-        button.appearsDisabled = !enabled
-        button.toolTip = enabled
+        button.appearsDisabled = !active
+        button.toolTip = active
             ? "Always On is keeping this Mac awake. Right-click to turn off."
+            : paused ? "Always On is paused: battery below 10%. Right-click to turn off."
             : "Always On is off: this Mac sleeps normally. Right-click to turn on."
     }
 
     private func showMenu() {
+        let active = enabled && !paused
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.addItem(item("Keep Mac Awake", #selector(toggleEnabled), checked: enabled))
-        if !enabled && blocker.allSleepBlocked {
+        if !active && blocker.allSleepBlocked {
             menu.addItem(note("⚠︎ Sleep is still blocked"))
             if blocker.hasAdminRule {
                 menu.addItem(item("Turn Sleep Back On", #selector(restoreSleep), level: 2))
@@ -588,9 +607,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(item("Keep Desktop Unlocked, Only Dim Display", #selector(toggleDisplayDimming),
                           checked: dimDisplayWhenIdle, enabled: enabled))
-        if enabled && dimDisplayWhenIdle && !displayDimming.isRunning {
+        if active && dimDisplayWhenIdle && !displayDimming.isRunning {
             menu.addItem(note("⚠︎ Built-in display dimming is unavailable"))
         }
+        menu.addItem(item("Pause Below 10% Battery", #selector(toggleLowBatteryPause),
+                          checked: pauseOnLowBattery, enabled: enabled))
         menu.addItem(.separator())
 
         menu.addItem(item("Launch at Login", #selector(toggleLaunchAtLogin), checked: SMAppService.mainApp.status == .enabled))
@@ -607,6 +628,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What Always On does right now, including what no option shows.
     private func statusLines() -> [String] {
         guard enabled else { return ["This Mac sleeps normally"] }
+        if paused { return ["Paused: battery below 10%", "Sleeps normally until you connect power"] }
         var lines = ["Idle: never sleeps"]
         if !blocker.stayAwakeWithLidClosed {
             lines.append("Lid closed: sleeps")
@@ -667,6 +689,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         blocker.allowLidSleepOnBattery.toggle()
     }
 
+    @objc private func toggleLowBatteryPause() {
+        pauseOnLowBattery.toggle()
+        apply()
+    }
+
     @objc private func restoreSleep() {
         blocker.restoreSleep()
     }
@@ -677,7 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyDisplayDimming() {
-        if enabled && dimDisplayWhenIdle { displayDimming.start() }
+        if enabled && !paused && dimDisplayWhenIdle { displayDimming.start() }
         else { displayDimming.stop() }
     }
 
@@ -732,13 +759,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("Reliable Mode",
              "Without it, your Mac can fall asleep if you plug in or unplug a display while the lid is closed. "
                 + "It needs your password once. While it's active, Apple menu > Sleep does nothing. "
-                + "It pauses at 5% battery, so macOS can put your Mac to sleep."),
+                + "Even with Pause Below 10% Battery off, it pauses at 5%, so macOS can put your Mac to sleep."),
             ("Keep Desktop Unlocked, Only Dim Display",
              "For automation, AI agents and other apps that need to use the screen while you're away. "
                 + "Normally your display turns off and your Mac can lock, which can stop them. With this on, "
                 + "the built-in display and keyboard light go dark but the desktop stays usable. It doesn't dim during videos or calls, "
                 + "and the menu names the app that keeps the display on. "
                 + "Anyone near your Mac can use it, so lock it with Control-Command-Q when you leave."),
+            ("Pause Below 10% Battery",
+             "On battery below 10%, everything above pauses, so your Mac can sleep and lock before the battery runs out. "
+                + "It continues when you connect power. Turn this off to keep working for longer."),
             ("Before you delete the app",
              "Turn off Reliable Mode to remove its password rule."),
         ]

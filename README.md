@@ -18,12 +18,13 @@ The download is signed and notarized by Apple, so the first time macOS only asks
 
 ## Use
 
-- **Right-click the cup** (or Control-click) to toggle. A filled cup means Always On is active. An outline cup means normal sleep.
+- **Right-click the cup** (or Control-click) to toggle. A filled cup means Always On is active. An outline cup means normal sleep: Always On is off, or paused on low battery.
 - **Click the cup** for the menu. The grey lines under **Keep Mac Awake** show what Always On is doing right now.
 - **Stay Awake With Lid Closed** starts on. Turn it off and closing the lid sleeps the Mac, even on power.
   - **Also on Battery** starts on. Turn it off to let macOS handle lid-close sleep on battery. The app still blocks idle sleep while the lid is open.
   - **Reliable Mode** starts off and asks for your password once. It stops the Mac from falling asleep when a display is plugged in or unplugged while the lid is closed. Turning it off asks again and removes its rule.
 - **Keep Desktop Unlocked, Only Dim Display** starts off. It is for automation, AI agents and other apps that need to use the screen while you are away. When macOS would turn the display off, the built-in panel dims to zero instead, so it looks off, and the keyboard light turns off with it. Set that time in System Settings > Lock Screen; with Never, the panel does not dim. It also does not dim while another app keeps the display on, such as a video player or a call; the menu names that app. Input restores the previous brightness of both. Other displays stay on.
+- **Pause Below 10% Battery** starts on. On battery below 10%, all of the above pauses and the Mac sleeps as usual. It continues when you connect power.
 - **Always On Help** explains every option in the app.
 - Your choice is remembered across restarts. Quitting the app restores normal sleep.
 
@@ -39,7 +40,7 @@ Everything is in [`main.swift`](main.swift). There are three layers.
 
 ## Good to know
 
-- **Battery.** An awake Mac uses power. With Reliable Mode on, the app lifts the block at 5% battery so macOS can still put itself to sleep safely, and restores it once the Mac is charging.
+- **Battery.** An awake Mac uses power. Always On pauses below 10% battery and continues once you connect power. With Pause Below 10% Battery off, it keeps going, but Reliable Mode still lifts its block at 5% so macOS can put itself to sleep safely.
 - **Heat.** A Mac that is awake inside a closed bag gets warm. Switch the cup off, or turn off Also on Battery, before you pack it.
 - **Apple menu → Sleep** does nothing while Reliable Mode is active. With Also on Battery off, Reliable Mode pauses until you reconnect external power.
 - **Force-quitting** the app while it is on can leave the lid-close override in place. Open the app again and switch the cup off to put things right. If the menu says that sleep is still blocked, choose Turn Sleep Back On, or run `sudo pmset -a disablesleep 0`.
